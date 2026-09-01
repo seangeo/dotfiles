@@ -1,13 +1,14 @@
 # Sean's Dotfiles
 
-Personal shell configuration for Fish shell with Tide prompt.
+Personal shell and terminal configuration for Fish shell with Tide prompt.
 
 ## What's Included
 
 - **Fish shell** configuration with custom functions
 - **Tide prompt** (v6) via Fisher package manager
+- **Ghostty** terminal configuration (font, colours, keybindings)
 - **Global git ignore** patterns
-- Custom aliases: `gs` (git status), `vim` (nvim), `ls` (with colors)
+- Custom aliases: `gs` (git status), `gc` (git commit), `vim` (nvim), `icat` (kitten icat)
 
 ## Setup on New Machine
 
@@ -32,9 +33,13 @@ tide configure
 
 - `~/.config/fish/` → `~/dotfiles/fish/`
 - `~/.config/git/` → `~/dotfiles/git/`
+- `~/.config/ghostty/` → `~/dotfiles/ghostty/`
 
 ## Notes
 
 - `fish_variables` is ignored to prevent git noise from Tide's prompt cache
 - Use `tide configure` to recreate your prompt theme on new machines
+- `install.sh` skips any `~/.config` entry that is a real directory rather than
+  a symlink. Move the existing one aside and re-run to adopt it.
+- Ghostty reloads its config with `cmd+shift+,`
 
