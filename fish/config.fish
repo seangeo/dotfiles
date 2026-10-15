@@ -4,3 +4,4 @@ end
 
 eval (/opt/homebrew/bin/brew shellenv)
 
+~/.local/bin/mise activate fish | source
