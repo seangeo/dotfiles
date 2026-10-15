@@ -19,7 +19,7 @@ window-width = 80
 window-height = 25
 
 # ── Scrollback ────────────────────────────────────────────────────────────────
-scrollback-limit = 100000
+scrollback-limit = 50000000
 
 # ── Cursor ────────────────────────────────────────────────────────────────────
 cursor-style = block
