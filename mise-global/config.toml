@@ -1,0 +1,9 @@
+[tools]
+java = "temurin-25"
+"github:tlaplus/tlaplus" = { version = "latest", asset_pattern = "tla2tools.jar" }
+agent-browser = "latest"
+
+[tasks.tlc]
+description = "Run the TLC model checker: mise run tlc [-deadlock] -config Foo.cfg Foo.tla"
+dir = "{{cwd}}"
+run = 'java -Djava.io.tmpdir="${TMPDIR:-/tmp}" -XX:+UseParallelGC -cp "$(mise where github:tlaplus/tlaplus)/tla2tools.jar" tlc2.TLC -workers auto'
