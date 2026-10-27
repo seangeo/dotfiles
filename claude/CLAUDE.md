@@ -10,6 +10,17 @@ For design docs, implementation plans, and other written technical documents (no
 - Avoid AI-jargon and inflated language: "leverage", "robust", "seamless", "elegant", "cutting-edge", "delve". Use the plain word.
 - Prefer concrete specifics (names, numbers, file:line) over general descriptions.
 
+Write all technical documentation in Simplified Technical English. This includes design docs, READMEs, module docs, code comments and ticket descriptions. The rules:
+
+- Use the imperative for instructions ("Set the flag", not "The flag should be set").
+- One instruction per sentence. One topic per paragraph.
+- Use one term for one thing. Do not use synonyms for variety. Pick the term the code uses.
+- Use the active voice and the present tense.
+- Keep sentences under 20 words in procedures and under 25 words in descriptions.
+- Do not use "may", "might", "should" or "could" for facts. State what happens.
+- Approved words have one meaning: "set" means assign, "clear" means make empty, "delete" means remove permanently.
+- Use articles ("the", "a") and do not drop them to save space.
+
 # Working with me
 
 - Ask clarifying questions when the goal, scope or constraints are ambiguous. Ask before starting, not after a wrong guess.
@@ -19,6 +30,10 @@ For design docs, implementation plans, and other written technical documents (no
 
 - Always use `jq` to parse JSON. Don't parse it with grep, sed, awk or an ad hoc script.
 - Use `agent-browser` for browser automation, such as checking a page renders correctly or driving a web UI.
+- Edit files with the Edit tool, including multi-line changes. Make several smaller edits if one large replacement is awkward. Don't rewrite files with `sed`, `awk` or scripts.
+- Avoid Python in general: no Python one-offs for editing files, parsing output or other tasks. If I think Python is the only reasonable option, explain why and ask my permission before running it.
+- When creating a worktree for a Linear ticket, name the branch with the ticket's `gitBranchName` from Linear (for example `seangeoghegan/real-1189-...`). `EnterWorktree` creates a `worktree-<name>` branch, so rename it, or have me run the rename if git is blocked in the worktree.
+- Create worktrees as siblings of the main checkout (for example `../realtime-real-1189`), not inside it under `.claude/worktrees/`. `EnterWorktree` with `name` always creates the latter, so run `git worktree add -b <linear-branch> <sibling-path>` first, then enter it with `EnterWorktree` and `path`.
 
 # Refactoring
 
