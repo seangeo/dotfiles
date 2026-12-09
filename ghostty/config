@@ -24,9 +24,6 @@ scrollback-limit = 50000000
 # ── Cursor ────────────────────────────────────────────────────────────────────
 cursor-style = block
 cursor-style-blink = false
-cursor-color = #eeeeee
-# iTerm2: Smart Cursor Color (approximated)
-cursor-text = #1c1c1c
 
 # ── Option/Alt key ────────────────────────────────────────────────────────────
 # iTerm2 left Option Key Sends = Esc+ (value 2); right = Normal (value 0)
@@ -38,31 +35,7 @@ macos-option-as-alt = left
 # term = xterm-256color
 
 # ── Colors ────────────────────────────────────────────────────────────────────
-background = 1c1c1c
-foreground = d0d0d0
-
-selection-background = 005f5f
-selection-foreground = eeeeee
-
-# ANSI palette (normal)
-palette = 0=#080808
-palette = 1=#ff5f5f
-palette = 2=#87d7af
-palette = 3=#d7d787
-palette = 4=#5fafd7
-palette = 5=#afafff
-palette = 6=#5fd7d7
-palette = 7=#dadada
-
-# ANSI palette (bright)
-palette = 8=#8a8a8a
-palette = 9=#d75f5f
-palette = 10=#afd7af
-palette = 11=#d7d7af
-palette = 12=#87afd7
-palette = 13=#afafd7
-palette = 14=#87d7d7
-palette = 15=#dadada
+theme = Catppuccin Mocha
 
 # ── Selection ─────────────────────────────────────────────────────────────────
 copy-on-select = clipboard
