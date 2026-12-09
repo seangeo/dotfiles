@@ -33,7 +33,6 @@ Write all technical documentation in Simplified Technical English. This includes
 - Edit files with the Edit tool, including multi-line changes. Make several smaller edits if one large replacement is awkward. Don't rewrite files with `sed`, `awk` or scripts.
 - Avoid Python in general: no Python one-offs for editing files, parsing output or other tasks. If I think Python is the only reasonable option, explain why and ask my permission before running it.
 - When creating a worktree for a Linear ticket, name the branch with the ticket's `gitBranchName` from Linear (for example `seangeoghegan/real-1189-...`). `EnterWorktree` creates a `worktree-<name>` branch, so rename it, or have me run the rename if git is blocked in the worktree.
-- Create worktrees as siblings of the main checkout (for example `../realtime-real-1189`), not inside it under `.claude/worktrees/`. `EnterWorktree` with `name` always creates the latter, so run `git worktree add -b <linear-branch> <sibling-path>` first, then enter it with `EnterWorktree` and `path`.
 
 # Refactoring
 
@@ -41,5 +40,12 @@ Write all technical documentation in Simplified Technical English. This includes
 - After each refactor step, search for dead code left behind (unused function heads, clauses, imports, variables).
 - After each refactor step, compile with warnings as errors and run the relevant tests.
 - When more than one design is plausible, propose 2-3 options with their signatures and trade-offs. Wait for my pick before writing code.
+
+# Testing
+
+- Check the planned tests for redundancy before you write any of them. For each test, name the failure it catches that no other test catches. Drop a test that catches nothing new.
+- A test that repeats a dependency's own tests, or a decision that a lower layer owns, is redundant.
+- Before you drop a test as redundant, check that another test fails for the same bug. Reason about the broken code, not about the test names.
+- Show this reasoning in the test plan: one line for each test you keep.
 
 @RTK.md
