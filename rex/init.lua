@@ -1,0 +1,1 @@
+-- Rex config migrated from Ghostty. No key bindings to set.

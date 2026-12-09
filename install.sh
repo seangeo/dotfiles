@@ -51,6 +51,7 @@ link_config fish
 link_config git
 link_config ghostty
 link_file mise-global/config.toml ~/.config/mise/config.toml
+link_file rex/init.lua ~/.config/rex/init.lua
 link_file claude/CLAUDE.md ~/.claude/CLAUDE.md
 link_file claude/RTK.md ~/.claude/RTK.md
 
