@@ -229,8 +229,36 @@ local function find_claude_block(ctx)
   return ctx.block_id
 end
 
-local function add_ticker(ctx)
-  local claude = find_claude_block(ctx)
+-- Call visit(before_id, after_id, ratio) for each split in `view` that has a
+-- block on each side. `view` is the result of rex.session.view.
+local function each_split(view, visit)
+  local function walk(node)
+    if node == nil or node.split == nil then return end
+    local before, after = node.split.before, node.split.after
+    if before ~= nil and after ~= nil then
+      visit(before.block_id, after.block_id, node.split.ratio)
+    end
+    walk(before)
+    walk(after)
+  end
+  for _, window in ipairs(view.windows or {}) do
+    for _, layer in ipairs(window.layers or {}) do walk(layer.layout) end
+  end
+end
+
+-- Return the ratio of the split between `claude` and `ticker`, or nil.
+local function ticker_ratio(claude, ticker)
+  local view = rex.session.view{}
+  if view == nil then return nil end
+  local found = nil
+  each_split(view, function(before, after, ratio)
+    if before == claude and after == ticker then found = ratio end
+  end)
+  return found
+end
+
+-- Add the strip below the block `claude`. Return the ID of the new block.
+local function add_ticker(claude)
   if claude == nil then return nil, "no Claude pane found" end
 
   local split, err = rex.session.new_split{
@@ -247,15 +275,73 @@ local function add_ticker(ctx)
   if split == nil then return nil, err end
 
   local ticker = split.block_ids[1]
-  local _, resize_err = rex.session.resize_pane{
-    direction       = "vertical",
-    before_block_id = claude,
-    after_block_id  = ticker,
-    ratio           = TICKER_RATIO,
-  }
-  if resize_err ~= nil then return nil, resize_err end
-  return ticker
+
+  -- The server sometimes keeps the old ratio. Set it again until it holds.
+  for _ = 1, 5 do
+    local _, resize_err = rex.session.resize_pane{
+      direction       = "vertical",
+      before_block_id = claude,
+      after_block_id  = ticker,
+      ratio           = TICKER_RATIO,
+    }
+    if resize_err ~= nil then return nil, resize_err end
+    local ratio = ticker_ratio(claude, ticker)
+    if ratio ~= nil and math.abs(ratio - TICKER_RATIO) < 0.001 then return ticker end
+    rex.exec({ "sleep", "0.3" })
+  end
+  return nil, "the strip did not keep its size"
 end
+
+-- Return the ID of the strip directly below the block `claude`, or nil.
+-- `view` is the result of rex.session.view. The strip is the block labeled
+-- TICKER_LABEL in the split below `claude`.
+local function find_ticker(view, claude)
+  local labels = {}
+  for _, window in ipairs(view.windows or {}) do
+    for _, layer in ipairs(window.layers or {}) do
+      for _, block in ipairs(layer.blocks or {}) do
+        labels[block.block_id] = block.label
+      end
+    end
+  end
+
+  local found = nil
+  each_split(view, function(before, after)
+    if before == claude and after ~= nil and labels[after] == TICKER_LABEL then
+      found = after
+    end
+  end)
+  return found
+end
+
+-- Add the strip below the focused pane, or remove it when it is already there.
+-- Run it in the pane that runs Claude. The hook keys the log on that pane.
+rex.action{
+  name        = "claude_activity",
+  title       = "Toggle Claude Activity Strip",
+  description = "Add or remove the activity strip below the focused Claude pane.",
+  run         = function(ctx)
+    local claude = ctx.block_id
+    if claude == nil then error("no pane to attach the strip to", 0) end
+
+    local view, view_err = rex.session.view{}
+    if view == nil then error(view_err, 0) end
+
+    local existing = find_ticker(view, claude)
+    if existing ~= nil then
+      local _, close_err = rex.call("block.close", {
+        session_id = ctx.session_id,
+        block_id   = existing,
+      })
+      if close_err ~= nil then error(close_err, 0) end
+      return { closed = existing }
+    end
+
+    local ticker, err = add_ticker(claude)
+    if ticker == nil then error(err, 0) end
+    return { ticker = ticker }
+  end,
+}
 
 rex.action{
   name        = "ticket_tabs",
@@ -306,7 +392,7 @@ rex.action{
     if shell == nil then error(shell_err, 0) end
 
     -- The strip is optional. A failure does not stop the ticket session.
-    local ticker, ticker_err = add_ticker(ctx)
+    local ticker, ticker_err = add_ticker(find_claude_block(ctx))
 
     return { worktree = path, ticker = ticker, ticker_error = ticker_err }
   end,
