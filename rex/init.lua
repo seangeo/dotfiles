@@ -1,1 +1,313 @@
 -- Rex config migrated from Ghostty. No key bindings to set.
+
+-- Ticket sessions.
+--
+-- `ticket` creates a session for a Linear ticket. Its first tab runs Claude.
+-- Claude creates the worktree, then runs `ticket_tabs` to add the nvim tab
+-- and the shell tab in that worktree. `ticket_tabs` also adds the activity
+-- strip below the Claude pane.
+--
+-- The repos you used before are saved in STATE_FILE, most recent first.
+
+local SHELL = "com.superlogical.terminal.shell"
+local HOME = os.getenv("HOME")
+local STATE_DIR = HOME .. "/.local/state/rex"
+local STATE_FILE = STATE_DIR .. "/ticket-repos"
+local MAX_REPOS = 20
+
+local function trim(s)
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+local function expand_home(path)
+  if path == "~" then return HOME end
+  if path:sub(1, 2) == "~/" then return HOME .. path:sub(2) end
+  return path
+end
+
+local function basename(path)
+  return path:match("([^/]+)/*$") or path
+end
+
+local function load_repos()
+  local file = io.open(STATE_FILE, "r")
+  if file == nil then return {} end
+  local repos = {}
+  for line in file:lines() do
+    if line ~= "" then repos[#repos + 1] = line end
+  end
+  file:close()
+  return repos
+end
+
+local function save_repos(repos)
+  rex.exec({ "mkdir", "-p", STATE_DIR })
+  local file = io.open(STATE_FILE, "w")
+  if file == nil then return end
+  file:write(table.concat(repos, "\n"), "\n")
+  file:close()
+end
+
+-- Put `repo` first in the saved list. Remove it when `keep` is false.
+local function update_repos(repo, keep)
+  local repos = {}
+  if keep then repos[1] = repo end
+  for _, path in ipairs(load_repos()) do
+    if path ~= repo and #repos < MAX_REPOS then repos[#repos + 1] = path end
+  end
+  save_repos(repos)
+end
+
+-- Return the main checkout of the repo that holds `path`.
+local function resolve_repo(path)
+  local r = rex.exec({
+    "git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir",
+  })
+  if r == nil or not r.ok then return nil, "not a git repository: " .. path end
+  local root = trim(r.stdout):match("^(.*)/%.git$")
+  if root == nil then return nil, "no main checkout for: " .. path end
+  return root
+end
+
+-- Return the worktrees of `repo` as a list of { path, branch }.
+local function list_worktrees(repo)
+  local r, err = rex.exec({ "git", "-C", repo, "worktree", "list", "--porcelain" })
+  if r == nil then return nil, err end
+  if not r.ok then return nil, r.stderr end
+  local worktrees, current = {}, nil
+  for line in (r.stdout .. "\n"):gmatch("(.-)\n") do
+    local path = line:match("^worktree (.+)$")
+    local branch = line:match("^branch refs/heads/(.+)$")
+    if path then
+      current = { path = path, branch = "" }
+      worktrees[#worktrees + 1] = current
+    elseif branch and current then
+      current.branch = branch
+    end
+  end
+  return worktrees
+end
+
+local function valid_id(id)
+  return id:match("^%a+%-%d+$") ~= nil
+end
+
+-- A path in the prompt sits inside single quotes in the shell and inside
+-- double quotes in the prompt. Reject characters that break either.
+local function valid_prompt_path(path)
+  return path:find("['\"\r\n]") == nil
+end
+
+local function find_session(label)
+  local result, err = rex.call("session.list")
+  if result == nil then error(err, 0) end
+  for _, session in ipairs(result.sessions or {}) do
+    if session.label == label then return session.session_id end
+  end
+  return nil
+end
+
+-- Switch the app to the session. A CLI call (origin "api") has no app to switch.
+local function show_session(ctx, session_id)
+  if ctx.origin == "key" or ctx.origin == "palette" then
+    rex.client.queue("session.select", { session_id = session_id })
+  end
+end
+
+rex.action{
+  name        = "ticket",
+  title       = "Start Ticket Session",
+  description = "Create a session for a Linear ticket. Claude sets up the worktree.",
+  args        = { id = "string?", repo = "string?", agent = "string?" },
+  run         = function(ctx, args)
+    local repo_input = args.repo
+    if repo_input == nil then
+      local items = {}
+      for _, path in ipairs(load_repos()) do
+        items[#items + 1] = {
+          id = path, title = basename(path), subtitle = path, icon = "folder",
+        }
+      end
+      local choice, why = rex.ui.pick{
+        title       = "Repository",
+        placeholder = "Pick a repo or type a path",
+        items       = items,
+        allow_other = true,
+      }
+      if choice == nil then
+        if why == "cancelled" then return end
+        error("repository prompt failed: " .. tostring(why), 0)
+      end
+      if type(choice) == "table" then choice = choice.text end
+      repo_input = choice
+    end
+
+    repo_input = expand_home(trim(repo_input))
+    local repo, repo_err = resolve_repo(repo_input)
+    if repo == nil then
+      update_repos(repo_input, false)
+      error(repo_err, 0)
+    end
+    if not valid_prompt_path(repo) then
+      error("the repo path holds a quote or a newline: " .. repo, 0)
+    end
+
+    local id = args.id
+    if id == nil then
+      id = rex.ui.input{
+        title       = "Linear ticket ID",
+        placeholder = "REAL-1234",
+        confirm     = "Start session",
+      }
+      if id == nil then return end
+    end
+    id = trim(id)
+    if not valid_id(id) then
+      error("not a ticket ID like REAL-1234: " .. id, 0)
+    end
+
+    update_repos(repo, true)
+
+    local label = id:lower()
+    local existing = find_session(label)
+    if existing ~= nil then
+      show_session(ctx, existing)
+      return { session_id = existing, created = false }
+    end
+
+    local prompt = "Get Linear ticket " .. id .. "."
+      .. " Create a git worktree for it."
+      .. " Use the gitBranchName of the ticket as the branch name."
+      .. " Enter the worktree."
+      .. " Then run: rex do ticket_tabs id=" .. id .. ' repo="' .. repo .. '".'
+      .. " Then read the ticket and gather the context you need from the codebase and from Linear."
+      .. " Reply with the next steps."
+      .. " If the ticket is unclear, ask me clarifying questions."
+      .. " Do not start the implementation."
+    local agent = args.agent or "claude"
+
+    local created, err = rex.call("session.create", {
+      label = label,
+      initial_windows = {
+        {
+          window_label = "claude",
+          layout = rex.layout.block{
+            flavor  = SHELL,
+            options = {
+              cwd           = repo,
+              initial_input = agent .. " '" .. prompt .. "'\r",
+            },
+          },
+        },
+      },
+    })
+    if created == nil then error(err, 0) end
+    show_session(ctx, created.session_id)
+    return { session_id = created.session_id, created = true }
+  end,
+}
+
+-- Add the "Claude activity" strip below the Claude pane.
+--
+-- The strip runs rex/ticker.sh. The strip reads the log that rex/activity-hook.sh
+-- writes. The log name comes from the Claude pane, so ticker.sh gets that block ID.
+-- The strip is 3 rows tall. Rex does not make a pane smaller than 3 rows.
+-- The ratio in new_split does not always apply, so resize_pane sets it again.
+local TICKER = HOME .. "/dotfiles/rex/ticker.sh"
+local TICKER_LABEL = "Claude activity"
+local TICKER_RATIO = 0.95
+
+local function find_claude_block(ctx)
+  local view = rex.session.view{}
+  if view ~= nil then
+    for _, window in ipairs(view.windows or {}) do
+      if window.label == "claude" and window.focused_block_id ~= nil then
+        return window.focused_block_id
+      end
+    end
+  end
+  return ctx.block_id
+end
+
+local function add_ticker(ctx)
+  local claude = find_claude_block(ctx)
+  if claude == nil then return nil, "no Claude pane found" end
+
+  local split, err = rex.session.new_split{
+    anchor_id = claude,
+    direction = "vertical",
+    side      = "after",
+    ratio     = TICKER_RATIO,
+    layout    = rex.layout.block{
+      flavor  = SHELL,
+      label   = TICKER_LABEL,
+      options = { command = { TICKER, claude } },
+    },
+  }
+  if split == nil then return nil, err end
+
+  local ticker = split.block_ids[1]
+  local _, resize_err = rex.session.resize_pane{
+    direction       = "vertical",
+    before_block_id = claude,
+    after_block_id  = ticker,
+    ratio           = TICKER_RATIO,
+  }
+  if resize_err ~= nil then return nil, resize_err end
+  return ticker
+end
+
+rex.action{
+  name        = "ticket_tabs",
+  title       = "Add Ticket Tabs",
+  description = "Add an nvim tab and a shell tab in the worktree of a ticket.",
+  args        = { id = "string", repo = "string" },
+  run         = function(ctx, args)
+    if not valid_id(args.id) then
+      error("not a ticket ID like REAL-1234: " .. args.id, 0)
+    end
+    local needle = args.id:lower()
+
+    local worktrees, err = list_worktrees(args.repo)
+    if worktrees == nil then error(err, 0) end
+
+    local matches = {}
+    for _, worktree in ipairs(worktrees) do
+      local haystack = (worktree.path .. " " .. worktree.branch):lower()
+      if haystack:find(needle, 1, true) then
+        matches[#matches + 1] = worktree
+      end
+    end
+    if #matches ~= 1 then
+      local paths = {}
+      for _, worktree in ipairs(matches) do paths[#paths + 1] = worktree.path end
+      error(string.format(
+        "expected one worktree for %s in %s, found %d: %s",
+        args.id, args.repo, #matches, table.concat(paths, ", ")), 0)
+    end
+    local path = matches[1].path
+
+    local nvim, nvim_err = rex.session.new_window{
+      window_label = "nvim",
+      layout = rex.layout.block{
+        flavor  = SHELL,
+        options = { cwd = path, initial_input = "nvim\r" },
+      },
+    }
+    if nvim == nil then error(nvim_err, 0) end
+
+    local shell, shell_err = rex.session.new_window{
+      window_label = "shell",
+      layout = rex.layout.block{
+        flavor  = SHELL,
+        options = { cwd = path },
+      },
+    }
+    if shell == nil then error(shell_err, 0) end
+
+    -- The strip is optional. A failure does not stop the ticket session.
+    local ticker, ticker_err = add_ticker(ctx)
+
+    return { worktree = path, ticker = ticker, ticker_error = ticker_err }
+  end,
+}
