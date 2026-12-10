@@ -122,17 +122,44 @@ render() {
 # awk prints all the frames at once, so a frame costs only the sleep.
 FRAMES=60
 DELAY=0.016
+
+# Clear the strip when a commit happens in the Claude pane's repository.
+# The log stays. The strip ignores events with a time at or before reset_ts.
+# A change of HEAD clears the strip only when the newest reflog entry is a commit.
+# A checkout, a pull or a switch of repository does not clear it.
+reset_ts=0
+head_dir=""
+head_seen=""
+check_commit() {
+  local dir head
+  dir=$(rex block call -b "$block" process 2>/dev/null | jq -r '.foreground.cwd // empty')
+  [ -n "$dir" ] || return 0
+  head=$(git -C "$dir" rev-parse HEAD 2>/dev/null) || return 0
+  if [ "$dir" = "$head_dir" ] && [ -n "$head_seen" ] && [ "$head" != "$head_seen" ]; then
+    case $(git -C "$dir" reflog -1 --format=%gs HEAD 2>/dev/null) in
+      commit*) reset_ts=$(date +%s) ;;
+    esac
+  fi
+  head_dir=$dir
+  head_seen=$head
+}
+
 sig_prev=""
+first=1
+tick=0
 while true; do
+  # Check for a commit once every 5 ticks, about once a second.
+  if ((tick % 5 == 0)); then check_commit; fi
+  tick=$((tick + 1))
   # tput cols reports 80 here because stdout is not a terminal. stty reads the real size.
   size=$(stty size </dev/tty 2>/dev/null)
   cols=${size##* }
   [[ "$cols" =~ ^[0-9]+$ ]] || cols=80
   if [ -f "$log" ]; then
-    tail -n 1000 "$log" >"$log.view" 2>/dev/null
+    tail -n 1000 "$log" 2>/dev/null | awk -F'\t' -v c="$reset_ts" '$1 > c' >"$log.view"
     # The last read, edit or write event. A change means a file moved to the right end.
     sig=$(grep -E $'\t[REW]\t' "$log.view" | tail -n 1)
-    if [ -n "$sig_prev" ] && [ "$sig" != "$sig_prev" ]; then
+    if [ "$first" = 0 ] && [ -n "$sig" ] && [ "$sig" != "$sig_prev" ]; then
       render "$cols" "$log.view" "$FRAMES" |
         while IFS= read -r r1 && IFS= read -r r2 && IFS= read -r r3; do
           printf '\033[H%s\n%s\n%s' "$r1" "$r2" "$r3"
@@ -145,5 +172,6 @@ while true; do
   else
     printf '\033[H\033[2m○ waiting for events\033[K\033[0m\n\033[K\n\033[K'
   fi
+  first=0
   sleep 0.2
 done
