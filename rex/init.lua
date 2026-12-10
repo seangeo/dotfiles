@@ -10,6 +10,7 @@
 -- The repos you used before are saved in STATE_FILE, most recent first.
 
 local SHELL = "com.superlogical.terminal.shell"
+local FISH = "/opt/homebrew/bin/fish"
 local HOME = os.getenv("HOME")
 local STATE_DIR = HOME .. "/.local/state/rex"
 local STATE_FILE = STATE_DIR .. "/ticket-repos"
@@ -194,6 +195,7 @@ rex.action{
           layout = rex.layout.block{
             flavor  = SHELL,
             options = {
+              command       = { FISH },
               cwd           = repo,
               initial_input = agent .. " '" .. prompt .. "'\r",
             },
@@ -379,7 +381,7 @@ rex.action{
       window_label = "nvim",
       layout = rex.layout.block{
         flavor  = SHELL,
-        options = { cwd = path, initial_input = "nvim\r" },
+        options = { command = { FISH }, cwd = path, initial_input = "nvim\r" },
       },
     }
     if nvim == nil then error(nvim_err, 0) end
@@ -388,7 +390,7 @@ rex.action{
       window_label = "shell",
       layout = rex.layout.block{
         flavor  = SHELL,
-        options = { cwd = path },
+        options = { command = { FISH }, cwd = path },
       },
     }
     if shell == nil then error(shell_err, 0) end
