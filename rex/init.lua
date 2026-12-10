@@ -276,7 +276,7 @@ local function add_ticker(claude)
 
   local ticker = split.block_ids[1]
 
-  -- The server sometimes keeps the old ratio. Set it again until it holds.
+  -- The ratio does not always hold. Set it again until it still holds after a wait.
   for _ = 1, 5 do
     local _, resize_err = rex.session.resize_pane{
       direction       = "vertical",
@@ -285,9 +285,11 @@ local function add_ticker(claude)
       ratio           = TICKER_RATIO,
     }
     if resize_err ~= nil then return nil, resize_err end
+    -- Wait before the check. The app resets the ratio to 0.5 shortly after it makes
+    -- the pane. The first check usually reads 0.5. The second check reads 0.95.
+    rex.exec({ "sleep", "0.6" })
     local ratio = ticker_ratio(claude, ticker)
     if ratio ~= nil and math.abs(ratio - TICKER_RATIO) < 0.001 then return ticker end
-    rex.exec({ "sleep", "0.3" })
   end
   return nil, "the strip did not keep its size"
 end
