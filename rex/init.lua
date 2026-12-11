@@ -115,43 +115,52 @@ local function show_session(ctx, session_id)
   end
 end
 
+-- Return the main checkout of the repo that `repo_arg` names. Ask the user to
+-- pick one when `repo_arg` is nil. Return nil when the user cancels the prompt.
+-- Raise an error when the path is not a usable git repository.
+local function choose_repo(repo_arg)
+  local repo_input = repo_arg
+  if repo_input == nil then
+    local items = {}
+    for _, path in ipairs(load_repos()) do
+      items[#items + 1] = {
+        id = path, title = basename(path), subtitle = path, icon = "folder",
+      }
+    end
+    local choice, why = rex.ui.pick{
+      title       = "Repository",
+      placeholder = "Pick a repo or type a path",
+      items       = items,
+      allow_other = true,
+    }
+    if choice == nil then
+      if why == "cancelled" then return nil end
+      error("repository prompt failed: " .. tostring(why), 0)
+    end
+    if type(choice) == "table" then choice = choice.text end
+    repo_input = choice
+  end
+
+  repo_input = expand_home(trim(repo_input))
+  local repo, repo_err = resolve_repo(repo_input)
+  if repo == nil then
+    update_repos(repo_input, false)
+    error(repo_err, 0)
+  end
+  if not valid_prompt_path(repo) then
+    error("the repo path holds a quote or a newline: " .. repo, 0)
+  end
+  return repo
+end
+
 rex.action{
   name        = "ticket",
   title       = "Start Ticket Session",
   description = "Create a session for a Linear ticket. Claude sets up the worktree.",
   args        = { id = "string?", repo = "string?", agent = "string?" },
   run         = function(ctx, args)
-    local repo_input = args.repo
-    if repo_input == nil then
-      local items = {}
-      for _, path in ipairs(load_repos()) do
-        items[#items + 1] = {
-          id = path, title = basename(path), subtitle = path, icon = "folder",
-        }
-      end
-      local choice, why = rex.ui.pick{
-        title       = "Repository",
-        placeholder = "Pick a repo or type a path",
-        items       = items,
-        allow_other = true,
-      }
-      if choice == nil then
-        if why == "cancelled" then return end
-        error("repository prompt failed: " .. tostring(why), 0)
-      end
-      if type(choice) == "table" then choice = choice.text end
-      repo_input = choice
-    end
-
-    repo_input = expand_home(trim(repo_input))
-    local repo, repo_err = resolve_repo(repo_input)
-    if repo == nil then
-      update_repos(repo_input, false)
-      error(repo_err, 0)
-    end
-    if not valid_prompt_path(repo) then
-      error("the repo path holds a quote or a newline: " .. repo, 0)
-    end
+    local repo = choose_repo(args.repo)
+    if repo == nil then return end
 
     local id = args.id
     if id == nil then
@@ -399,5 +408,137 @@ rex.action{
     local ticker, ticker_err = add_ticker(find_claude_block(ctx))
 
     return { worktree = path, ticker = ticker, ticker_error = ticker_err }
+  end,
+}
+
+-- PR review sessions.
+--
+-- `review_pr` creates a session for a GitHub pull request. The PR gets its own
+-- worktree in REPO/.claude/worktrees/pr-N, so the repo root stays as it is.
+-- The session has a `review` window that runs tuicr, a `claude` window that
+-- reads the PR and an `nvim` window for files outside the diff. No step here and no step in the Claude prompt submits a review.
+
+-- Return the PR number in `input` as a string, or nil. `input` is a number or a PR URL.
+local function parse_pr(input)
+  return input:match("^#?(%d+)$") or input:match("/pull/(%d+)")
+end
+
+-- The prompt sits inside single quotes in the shell. It holds no quote characters.
+local function review_prompt(number)
+  return "We are reviewing pull request " .. number .. " using tuicr."
+    .. " I read the diff in tuicr. You help me."
+    .. " The current directory is a worktree of the PR branch."
+    .. " Do not submit a review. Do not post comments to GitHub."
+    .. " Do not add, edit or delete comments in tuicr."
+    .. " Do not edit files. Do not commit or push."
+    .. " Read the PR with `gh pr view " .. number .. "` and `gh pr diff " .. number .. "`."
+    .. " Read the changed files and the code around them in the worktree."
+    .. " Then reply with a summary of the change."
+    .. " Then list the areas to review in depth, ranked by risk."
+    .. " For each area, give the file, the line and the reason."
+    .. " Do not read my tuicr comments yet."
+    .. " tuicr keeps a review session for the PR."
+    .. " To find it, run `tuicr review list --repo .` and pick the row with anchor pr/" .. number .. "."
+    .. " The slug of the row is gh:OWNER/REPO/pr/" .. number .. "."
+    .. " To read my comments, run `tuicr review comments --session SLUG`."
+    .. " Do this only when I ask you to."
+end
+
+rex.action{
+  name        = "review_pr",
+  title       = "Start PR Review Session",
+  description = "Create a session to review a GitHub PR with tuicr. Make a worktree for the PR.",
+  args        = { pr = "string?", repo = "string?", agent = "string?" },
+  run         = function(ctx, args)
+    local repo = choose_repo(args.repo)
+    if repo == nil then return end
+
+    local input = args.pr
+    if input == nil then
+      input = rex.ui.input{
+        title       = "Pull request",
+        placeholder = "2649 or a PR URL",
+        confirm     = "Start review",
+      }
+      if input == nil then return end
+    end
+    input = trim(input)
+    local number = parse_pr(input)
+    if number == nil then
+      error("not a PR number or URL: " .. input, 0)
+    end
+
+    update_repos(repo, true)
+
+    local label = "pr-" .. number
+    local existing = find_session(label)
+    if existing ~= nil then
+      show_session(ctx, existing)
+      return { session_id = existing, created = false }
+    end
+
+    local path = repo .. "/.claude/worktrees/" .. label
+    local worktrees, list_err = list_worktrees(repo)
+    if worktrees == nil then error(list_err, 0) end
+    local have_worktree = false
+    for _, worktree in ipairs(worktrees) do
+      if worktree.path == path then have_worktree = true end
+    end
+
+    if not have_worktree then
+      local added, add_err = rex.exec({
+        "git", "-C", repo, "worktree", "add", "--detach", path, "HEAD",
+      })
+      if added == nil then error(add_err, 0) end
+      if not added.ok then error("git worktree add failed: " .. trim(added.stderr), 0) end
+
+      local checkout, checkout_err = rex.exec({
+        "sh", "-c", 'cd "$1" && gh pr checkout "$2"', "sh", path, number,
+      })
+      if checkout == nil or not checkout.ok then
+        rex.exec({ "git", "-C", repo, "worktree", "remove", "--force", path })
+        error("gh pr checkout failed: "
+          .. trim(checkout and checkout.stderr or tostring(checkout_err)), 0)
+      end
+    end
+
+    local agent = args.agent or "claude"
+    local created, err = rex.call("session.create", {
+      label = label,
+      initial_windows = {
+        {
+          window_label = "review",
+          layout = rex.layout.block{
+            flavor  = SHELL,
+            options = {
+              command       = { FISH },
+              cwd           = path,
+              initial_input = "tuicr pr " .. number .. "\r",
+            },
+          },
+        },
+        {
+          window_label = "claude",
+          layout = rex.layout.block{
+            flavor  = SHELL,
+            options = {
+              command       = { FISH },
+              cwd           = path,
+              initial_input = agent .. " '" .. review_prompt(number) .. "'\r",
+            },
+          },
+        },
+        {
+          window_label = "nvim",
+          layout = rex.layout.block{
+            flavor  = SHELL,
+            options = { command = { FISH }, cwd = path, initial_input = "nvim\r" },
+          },
+        },
+      },
+    })
+    if created == nil then error(err, 0) end
+    show_session(ctx, created.session_id)
+    return { session_id = created.session_id, created = true, worktree = path }
   end,
 }
