@@ -423,6 +423,27 @@ local function parse_pr(input)
   return input:match("^#?(%d+)$") or input:match("/pull/(%d+)")
 end
 
+-- Return the PR number in `pr_arg` as a string. Ask the user when `pr_arg` is nil.
+-- `confirm` labels the submit row of the prompt. Return nil when the user cancels.
+-- Raise an error when the answer is not a PR number or URL.
+local function choose_pr(pr_arg, confirm)
+  local input = pr_arg
+  if input == nil then
+    input = rex.ui.input{
+      title       = "Pull request",
+      placeholder = "2649 or a PR URL",
+      confirm     = confirm,
+    }
+    if input == nil then return nil end
+  end
+  input = trim(input)
+  local number = parse_pr(input)
+  if number == nil then
+    error("not a PR number or URL: " .. input, 0)
+  end
+  return number
+end
+
 -- The prompt sits inside single quotes in the shell. It holds no quote characters.
 local function review_prompt(number)
   return "We are reviewing pull request " .. number .. " using tuicr."
@@ -453,20 +474,8 @@ rex.action{
     local repo = choose_repo(args.repo)
     if repo == nil then return end
 
-    local input = args.pr
-    if input == nil then
-      input = rex.ui.input{
-        title       = "Pull request",
-        placeholder = "2649 or a PR URL",
-        confirm     = "Start review",
-      }
-      if input == nil then return end
-    end
-    input = trim(input)
-    local number = parse_pr(input)
-    if number == nil then
-      error("not a PR number or URL: " .. input, 0)
-    end
+    local number = choose_pr(args.pr, "Start review")
+    if number == nil then return end
 
     update_repos(repo, true)
 
@@ -540,5 +549,103 @@ rex.action{
     if created == nil then error(err, 0) end
     show_session(ctx, created.session_id)
     return { session_id = created.session_id, created = true, worktree = path }
+  end,
+}
+
+-- Run git in `dir`. Return the rex.exec result, or nil and an error message.
+local function git_in(dir, ...)
+  return rex.exec({ "git", "-C", dir, ... })
+end
+
+-- End a PR review. Remove the worktree and the local branch of the PR. Close the
+-- session. The action refuses when the worktree has uncommitted changes or the
+-- branch has commits that are not pushed. The action does not touch the tuicr
+-- session and does not submit anything.
+rex.action{
+  name        = "review_pr_done",
+  title       = "End PR Review Session",
+  description = "Remove the worktree and local branch of a PR review. Close the session.",
+  args        = { pr = "string?", repo = "string?", yes = "string?" },
+  run         = function(ctx, args)
+    local repo = choose_repo(args.repo)
+    if repo == nil then return end
+
+    local number = choose_pr(args.pr, "End review")
+    if number == nil then return end
+
+    local label = "pr-" .. number
+    local path = repo .. "/.claude/worktrees/" .. label
+    local worktrees, list_err = list_worktrees(repo)
+    if worktrees == nil then error(list_err, 0) end
+    local branch = nil
+    for _, worktree in ipairs(worktrees) do
+      if worktree.path == path then branch = worktree.branch end
+    end
+    if branch == nil then error("no worktree at " .. path, 0) end
+
+    local status, status_err = git_in(path, "status", "--porcelain")
+    if status == nil then error(status_err, 0) end
+    if not status.ok then error("git status failed: " .. trim(status.stderr), 0) end
+    if trim(status.stdout) ~= "" then
+      error("the worktree has uncommitted changes:\n" .. status.stdout, 0)
+    end
+
+    if branch ~= "" then
+      local ahead, ahead_err = git_in(path, "rev-list", "--count", "@{upstream}..HEAD")
+      if ahead == nil then error(ahead_err, 0) end
+      if not ahead.ok then
+        error("cannot compare " .. branch .. " with its upstream: " .. trim(ahead.stderr), 0)
+      end
+      if tonumber(trim(ahead.stdout)) ~= 0 then
+        error(trim(ahead.stdout) .. " commits on " .. branch .. " are not pushed", 0)
+      end
+    end
+
+    if args.yes ~= "true" then
+      local choice, why = rex.ui.pick{
+        title = "End review of PR " .. number,
+        items = {
+          {
+            id       = "remove",
+            title    = branch ~= "" and ("Remove the worktree and delete " .. branch)
+                                     or "Remove the worktree",
+            subtitle = path,
+            icon     = "branch",
+          },
+          { id = "cancel", title = "Cancel" },
+        },
+      }
+      if choice == nil then
+        if why == "cancelled" then return end
+        error("confirmation prompt failed: " .. tostring(why), 0)
+      end
+      if choice ~= "remove" then return { cancelled = true } end
+    end
+
+    local removed, remove_err = git_in(repo, "worktree", "remove", path)
+    if removed == nil then error(remove_err, 0) end
+    if not removed.ok then error("git worktree remove failed: " .. trim(removed.stderr), 0) end
+
+    local result = { worktree_removed = path }
+    if branch ~= "" then
+      local deleted, delete_err = git_in(repo, "branch", "-D", branch)
+      if deleted == nil then error(delete_err, 0) end
+      if not deleted.ok then
+        error("the worktree is removed, but git branch -D failed: " .. trim(deleted.stderr), 0)
+      end
+      result.branch_deleted = branch
+    end
+
+    -- Closing the session ends this action's own windows, so do it last.
+    local session_id = find_session(label)
+    if session_id ~= nil then
+      local _, destroy_err = rex.call("session.destroy", { session_id = session_id })
+      if destroy_err ~= nil then
+        result.session_error = tostring(destroy_err)
+      else
+        result.session_closed = label
+      end
+    end
+    return result
   end,
 }
