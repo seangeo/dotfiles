@@ -4,8 +4,7 @@
 --
 -- `ticket` creates a session for a Linear ticket. Its first tab runs Claude.
 -- Claude creates the worktree, then runs `ticket_tabs` to add the nvim tab
--- and the shell tab in that worktree. `ticket_tabs` also adds the activity
--- strip below the Claude pane.
+-- and the shell tab in that worktree.
 --
 -- The repos you used before are saved in STATE_FILE, most recent first.
 
@@ -218,144 +217,6 @@ rex.action{
   end,
 }
 
--- Add the "Claude activity" strip below the Claude pane.
---
--- The strip runs rex/ticker.sh. The strip reads the log that rex/activity-hook.sh
--- writes. The log name comes from the Claude pane, so ticker.sh gets that block ID.
--- The strip is 3 rows tall. Rex does not make a pane smaller than 3 rows.
--- The ratio in new_split does not always apply, so resize_pane sets it again.
-local TICKER = HOME .. "/dotfiles/rex/ticker.sh"
-local TICKER_LABEL = "Claude activity"
-local TICKER_RATIO = 0.95
-
-local function find_claude_block(ctx)
-  local view = rex.session.view{}
-  if view ~= nil then
-    for _, window in ipairs(view.windows or {}) do
-      if window.label == "claude" and window.focused_block_id ~= nil then
-        return window.focused_block_id
-      end
-    end
-  end
-  return ctx.block_id
-end
-
--- Call visit(before_id, after_id, ratio) for each split in `view` that has a
--- block on each side. `view` is the result of rex.session.view.
-local function each_split(view, visit)
-  local function walk(node)
-    if node == nil or node.split == nil then return end
-    local before, after = node.split.before, node.split.after
-    if before ~= nil and after ~= nil then
-      visit(before.block_id, after.block_id, node.split.ratio)
-    end
-    walk(before)
-    walk(after)
-  end
-  for _, window in ipairs(view.windows or {}) do
-    for _, layer in ipairs(window.layers or {}) do walk(layer.layout) end
-  end
-end
-
--- Return the ratio of the split between `claude` and `ticker`, or nil.
-local function ticker_ratio(claude, ticker)
-  local view = rex.session.view{}
-  if view == nil then return nil end
-  local found = nil
-  each_split(view, function(before, after, ratio)
-    if before == claude and after == ticker then found = ratio end
-  end)
-  return found
-end
-
--- Add the strip below the block `claude`. Return the ID of the new block.
-local function add_ticker(claude)
-  if claude == nil then return nil, "no Claude pane found" end
-
-  local split, err = rex.session.new_split{
-    anchor_id = claude,
-    direction = "vertical",
-    side      = "after",
-    ratio     = TICKER_RATIO,
-    layout    = rex.layout.block{
-      flavor  = SHELL,
-      label   = TICKER_LABEL,
-      options = { command = { TICKER, claude } },
-    },
-  }
-  if split == nil then return nil, err end
-
-  local ticker = split.block_ids[1]
-
-  -- The ratio does not always hold. Set it again until it still holds after a wait.
-  for _ = 1, 5 do
-    local _, resize_err = rex.session.resize_pane{
-      direction       = "vertical",
-      before_block_id = claude,
-      after_block_id  = ticker,
-      ratio           = TICKER_RATIO,
-    }
-    if resize_err ~= nil then return nil, resize_err end
-    -- Wait before the check. The app resets the ratio to 0.5 shortly after it makes
-    -- the pane. The first check usually reads 0.5. The second check reads 0.95.
-    rex.exec({ "sleep", "0.6" })
-    local ratio = ticker_ratio(claude, ticker)
-    if ratio ~= nil and math.abs(ratio - TICKER_RATIO) < 0.001 then return ticker end
-  end
-  return nil, "the strip did not keep its size"
-end
-
--- Return the ID of the strip directly below the block `claude`, or nil.
--- `view` is the result of rex.session.view. The strip is the block labeled
--- TICKER_LABEL in the split below `claude`.
-local function find_ticker(view, claude)
-  local labels = {}
-  for _, window in ipairs(view.windows or {}) do
-    for _, layer in ipairs(window.layers or {}) do
-      for _, block in ipairs(layer.blocks or {}) do
-        labels[block.block_id] = block.label
-      end
-    end
-  end
-
-  local found = nil
-  each_split(view, function(before, after)
-    if before == claude and after ~= nil and labels[after] == TICKER_LABEL then
-      found = after
-    end
-  end)
-  return found
-end
-
--- Add the strip below the focused pane, or remove it when it is already there.
--- Run it in the pane that runs Claude. The hook keys the log on that pane.
-rex.action{
-  name        = "claude_activity",
-  title       = "Toggle Claude Activity Strip",
-  description = "Add or remove the activity strip below the focused Claude pane.",
-  run         = function(ctx)
-    local claude = ctx.block_id
-    if claude == nil then error("no pane to attach the strip to", 0) end
-
-    local view, view_err = rex.session.view{}
-    if view == nil then error(view_err, 0) end
-
-    local existing = find_ticker(view, claude)
-    if existing ~= nil then
-      local _, close_err = rex.call("block.close", {
-        session_id = ctx.session_id,
-        block_id   = existing,
-      })
-      if close_err ~= nil then error(close_err, 0) end
-      return { closed = existing }
-    end
-
-    local ticker, err = add_ticker(claude)
-    if ticker == nil then error(err, 0) end
-    return { ticker = ticker }
-  end,
-}
-
 rex.action{
   name        = "ticket_tabs",
   title       = "Add Ticket Tabs",
@@ -413,10 +274,7 @@ rex.action{
     }
     if review == nil then error(review_err, 0) end
 
-    -- The strip is optional. A failure does not stop the ticket session.
-    local ticker, ticker_err = add_ticker(find_claude_block(ctx))
-
-    return { worktree = path, ticker = ticker, ticker_error = ticker_err }
+    return { worktree = path }
   end,
 }
 
@@ -658,3 +516,8 @@ rex.action{
     return result
   end,
 }
+
+-- Third-party extensions from evgeny-golubev/rex-extensions, cloned to
+-- ~/.config/rex/extensions.
+require("extensions.rex-crab-pond")
+require("extensions.rex-sidecar")

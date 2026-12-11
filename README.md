@@ -9,7 +9,7 @@ Personal shell and terminal configuration for Fish shell with Tide prompt.
 - **Ghostty** terminal configuration (font, colours, keybindings)
 - **Global git ignore** patterns
 - **mise** tool versions and tasks
-- **Claude Code** user-level instructions (`CLAUDE.md`, `RTK.md`)
+- **Claude Code** user-level instructions (`CLAUDE.md`, `RTK.md`) and the status line script
 - Custom aliases: `gs` (git status), `gc` (git commit), `vim` (nvim), `icat` (kitten icat)
 
 ## Setup on New Machine
@@ -39,6 +39,7 @@ tide configure
 - `~/.config/mise/config.toml` → `~/dotfiles/mise-global/config.toml`
 - `~/.claude/CLAUDE.md` → `~/dotfiles/claude/CLAUDE.md`
 - `~/.claude/RTK.md` → `~/dotfiles/claude/RTK.md`
+- `~/.claude/statusline-command.sh` → `~/dotfiles/claude/statusline-command.sh`
 
 The mise and Claude entries link single files. `~/.claude` holds session data
 and `~/.config/mise` holds files mise manages, so those directories stay real.
