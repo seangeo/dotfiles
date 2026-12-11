@@ -33,6 +33,7 @@ Write all technical documentation in Simplified Technical English. This includes
 - Edit files with the Edit tool, including multi-line changes. Make several smaller edits if one large replacement is awkward. Don't rewrite files with `sed`, `awk` or scripts.
 - Avoid Python in general: no Python one-offs for editing files, parsing output or other tasks. If I think Python is the only reasonable option, explain why and ask my permission before running it.
 - When creating a worktree for a Linear ticket, name the branch with the ticket's `gitBranchName` from Linear (for example `seangeoghegan/real-1189-...`). `EnterWorktree` creates a `worktree-<name>` branch, so rename it, or have me run the rename if git is blocked in the worktree.
+- Do not add, edit or delete comments in a tuicr review unless I ask. Read my comments with `tuicr review comments`. Do not submit a tuicr review.
 
 # Refactoring
 
