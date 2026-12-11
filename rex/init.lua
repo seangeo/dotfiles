@@ -404,6 +404,15 @@ rex.action{
     }
     if shell == nil then error(shell_err, 0) end
 
+    local review, review_err = rex.session.new_window{
+      window_label = "review",
+      layout = rex.layout.block{
+        flavor  = SHELL,
+        options = { command = { FISH }, cwd = path, initial_input = "hunk diff --watch\r" },
+      },
+    }
+    if review == nil then error(review_err, 0) end
+
     -- The strip is optional. A failure does not stop the ticket session.
     local ticker, ticker_err = add_ticker(find_claude_block(ctx))
 
