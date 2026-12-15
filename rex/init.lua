@@ -219,6 +219,34 @@ rex.action{
   end,
 }
 
+local function path_test(flag, path)
+  local r = rex.exec({ "/bin/test", flag, path })
+  return r ~= nil and r.ok
+end
+
+-- Clone deps/ and _build/ from the main checkout `repo` into the Mix project at
+-- `path`. The language servers need both. A new worktree has neither, because
+-- git ignores them. `cp -c` makes a copy-on-write clone, so it is fast.
+-- Skip a directory that the worktree has or that `repo` lacks.
+-- Return the names that were cloned and a list of error messages.
+local function clone_mix_dirs(repo, path)
+  local cloned, errors = {}, {}
+  if not path_test("-f", path .. "/mix.exs") then return cloned, errors end
+  for _, name in ipairs({ "deps", "_build" }) do
+    local source, target = repo .. "/" .. name, path .. "/" .. name
+    if path_test("-d", source) and not path_test("-e", target) then
+      local r, err = rex.exec({ "/bin/cp", "-cR", source, target })
+      if r ~= nil and r.ok then
+        cloned[#cloned + 1] = name
+      else
+        errors[#errors + 1] = name .. ": " .. trim(r and r.stderr or tostring(err))
+        rex.exec({ "/bin/rm", "-rf", target })
+      end
+    end
+  end
+  return cloned, errors
+end
+
 rex.action{
   name        = "ticket_tabs",
   title       = "Add Ticket Tabs",
@@ -249,6 +277,9 @@ rex.action{
     end
     local path = matches[1].path
 
+    -- The clone is optional. A failure does not stop the ticket session.
+    local cloned, clone_errors = clone_mix_dirs(args.repo, path)
+
     local nvim, nvim_err = rex.session.new_window{
       window_label = "nvim",
       layout = rex.layout.block{
@@ -276,7 +307,7 @@ rex.action{
     }
     if review == nil then error(review_err, 0) end
 
-    return { worktree = path }
+    return { worktree = path, cloned = cloned, clone_errors = clone_errors }
   end,
 }
 
