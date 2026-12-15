@@ -411,6 +411,9 @@ rex.action{
       end
     end
 
+    -- The clone is optional. A failure does not stop the review session.
+    local cloned, clone_errors = clone_mix_dirs(repo, path)
+
     local agent = args.agent or "claude"
     local created, err = rex.call("session.create", {
       label = label,
@@ -448,7 +451,13 @@ rex.action{
     })
     if created == nil then error(err, 0) end
     show_session(ctx, created.session_id)
-    return { session_id = created.session_id, created = true, worktree = path }
+    return {
+      session_id   = created.session_id,
+      created      = true,
+      worktree     = path,
+      cloned       = cloned,
+      clone_errors = clone_errors,
+    }
   end,
 }
 
