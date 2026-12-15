@@ -10,6 +10,8 @@
 
 local SHELL = "com.superlogical.terminal.shell"
 local FISH = "/opt/homebrew/bin/fish"
+-- The Rex server can start with a PATH that has no /opt/homebrew/bin. Use full paths.
+local GH = "/opt/homebrew/bin/gh"
 local HOME = os.getenv("HOME")
 local STATE_DIR = HOME .. "/.local/state/rex"
 local STATE_FILE = STATE_DIR .. "/ticket-repos"
@@ -369,7 +371,7 @@ rex.action{
       if not added.ok then error("git worktree add failed: " .. trim(added.stderr), 0) end
 
       local checkout, checkout_err = rex.exec({
-        "sh", "-c", 'cd "$1" && gh pr checkout "$2"', "sh", path, number,
+        "sh", "-c", 'cd "$1" && "$2" pr checkout "$3"', "sh", path, GH, number,
       })
       if checkout == nil or not checkout.ok then
         rex.exec({ "git", "-C", repo, "worktree", "remove", "--force", path })
