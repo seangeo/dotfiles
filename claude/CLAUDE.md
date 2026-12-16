@@ -35,6 +35,18 @@ Write all technical documentation in Simplified Technical English. This includes
 - When creating a worktree for a Linear ticket, name the branch with the ticket's `gitBranchName` from Linear (for example `seangeoghegan/real-1189-...`). `EnterWorktree` creates a `worktree-<name>` branch, so rename it, or have me run the rename if git is blocked in the worktree.
 - Do not add, edit or delete comments in a tuicr review unless I ask. Read my comments with `tuicr review comments`. Do not submit a tuicr review.
 
+# Hunk reviews
+
+Follow these rules only when I say I added comments in a Hunk session. Do not read the session for comments otherwise.
+
+- Read my comments with `hunk session comment list --repo <worktree> --type all --json`.
+- Answer each comment in its thread with `hunk session comment add --reply-to <note-id> --summary "<text>"`.
+- Pass `--focus` on the first reply of a session, so the notes show.
+- Keep each reply to one to three sentences.
+- Put a long answer, such as a history lookup, in the terminal. Point to it from the reply.
+- In the terminal, state what changed, how many comments you answered and what needs my decision.
+- Do not add comments on lines I did not comment on, unless I ask.
+
 # Refactoring
 
 - A refactor changes no behavior unless I say otherwise. This includes the ordering and timing of side effects such as counters, telemetry and logging.
