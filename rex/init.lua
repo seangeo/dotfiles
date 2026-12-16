@@ -104,7 +104,10 @@ local function find_session(label)
   local result, err = rex.call("session.list")
   if result == nil then error(err, 0) end
   for _, session in ipairs(result.sessions or {}) do
-    if session.label == label then return session.session_id end
+    -- The agent renames the session to LABEL-words, so match the prefix too.
+    if session.label == label or session.label:sub(1, #label + 1) == label .. "-" then
+      return session.session_id
+    end
   end
   return nil
 end
@@ -190,6 +193,8 @@ rex.action{
       .. " Create a git worktree for it."
       .. " Use the gitBranchName of the ticket as the branch name."
       .. " Enter the worktree."
+      .. " Then rename this Rex session to " .. label .. "- followed by two to four lowercase words that name the work of the ticket,"
+      .. " joined by hyphens. Run: rex session rename " .. label .. "-<words>."
       .. " Then run: rex do ticket_tabs id=" .. id .. ' repo="' .. repo .. '".'
       .. " Then read the ticket and gather the context you need from the codebase and from Linear."
       .. " Reply with the next steps."
