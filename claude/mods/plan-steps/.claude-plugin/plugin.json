@@ -1,0 +1,6 @@
+{
+  "name": "plan-steps",
+  "version": "0.2.0",
+  "description": "Shows the steps of Claude's current plan in a pane at the right of the terminal, and the current step in the status line",
+  "types": "./types/index.d.ts"
+}
