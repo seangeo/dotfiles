@@ -252,6 +252,36 @@ local function clone_mix_dirs(repo, path)
   return cloned, errors
 end
 
+-- A unix socket path holds at most 103 bytes on macOS.
+local MAX_SOCKET_PATH = 103
+
+-- Return the fixed nvim socket path for the worktree at `path`:
+-- $TMPDIR/nvim-<basename of path>.sock. A Claude session in the worktree
+-- uses it with `nvim --server`. Return nil and a message when the path
+-- cannot be used.
+local function nvim_socket_path(path)
+  local tmp = (os.getenv("TMPDIR") or "/tmp"):gsub("/+$", "")
+  local socket = tmp .. "/nvim-" .. basename(path) .. ".sock"
+  if not valid_prompt_path(socket) then
+    return nil, "socket path has a quote or newline: " .. socket
+  end
+  if #socket > MAX_SOCKET_PATH then
+    return nil, "socket path is longer than " .. MAX_SOCKET_PATH .. " bytes: " .. socket
+  end
+  return socket
+end
+
+-- Return the fish input that starts nvim. With a socket, nvim listens there.
+-- First delete a stale socket file: one that no nvim answers on. Keep a live one.
+local function nvim_command(socket)
+  if socket == nil then return "nvim\r" end
+  local quoted = "'" .. socket .. "'"
+  return "test -S " .. quoted
+    .. "; and not nvim --server " .. quoted .. " --remote-expr 1 >/dev/null 2>&1"
+    .. "; and rm -f " .. quoted
+    .. "; nvim --listen " .. quoted .. "\r"
+end
+
 rex.action{
   name        = "ticket_tabs",
   title       = "Add Ticket Tabs",
@@ -285,11 +315,13 @@ rex.action{
     -- The clone is optional. A failure does not stop the ticket session.
     local cloned, clone_errors = clone_mix_dirs(args.repo, path)
 
+    local socket, socket_error = nvim_socket_path(path)
     local nvim, nvim_err = rex.session.new_window{
       window_label = "nvim",
       layout = rex.layout.block{
         flavor  = SHELL,
-        options = { command = { FISH }, cwd = path, initial_input = "nvim\r" },
+        label   = "nvim",
+        options = { command = { FISH }, cwd = path, initial_input = nvim_command(socket) },
       },
     }
     if nvim == nil then error(nvim_err, 0) end
@@ -312,7 +344,13 @@ rex.action{
     }
     if review == nil then error(review_err, 0) end
 
-    return { worktree = path, cloned = cloned, clone_errors = clone_errors }
+    return {
+      worktree = path,
+      cloned = cloned,
+      clone_errors = clone_errors,
+      nvim_socket = socket,
+      nvim_socket_error = socket_error,
+    }
   end,
 }
 
