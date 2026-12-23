@@ -603,6 +603,11 @@ rex.action{
 }
 
 -- Third-party extensions from evgeny-golubev/rex-extensions, cloned to
--- ~/.config/rex/extensions.
-require("extensions.rex-crab-pond")
-require("extensions.rex-sidecar")
+-- ~/.config/rex/extensions. install.sh clones them. A missing extension must
+-- not stop the actions above from loading.
+for _, name in ipairs({ "rex-crab-pond", "rex-sidecar" }) do
+  local ok, err = pcall(require, "extensions." .. name)
+  if not ok then
+    io.stderr:write("rex init.lua: cannot load extension ", name, ": ", tostring(err), "\n")
+  end
+end
